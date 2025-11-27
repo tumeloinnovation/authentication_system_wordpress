@@ -1,6 +1,6 @@
 'use client';
 
-import { useState } from "react";
+import { useState, useCallback } from "react";
 import { useRouter } from "next/navigation";
 import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
@@ -13,6 +13,9 @@ import {
 import { Input } from "@/components/ui/input";
 import { apiClient } from "@/lib/api";
 import { toast } from "sonner";
+import { useLoadScript, Autocomplete } from "@react-google-maps/api";
+
+const libraries: ("places")[] = ["places"];
 
 export function CompleteVendorRegistrationForm({
   className,
@@ -23,14 +26,31 @@ export function CompleteVendorRegistrationForm({
 }) {
   const router = useRouter();
   const [loading, setLoading] = useState(false);
+  const [autocomplete, setAutocomplete] = useState<google.maps.places.Autocomplete | null>(null);
+  const [locationDisplay, setLocationDisplay] = useState("");
   const [formData, setFormData] = useState({
-    firstName: "",
-    lastName: "",
-    phone: "",
     companyName: "",
+    phone: "",
+    location: null as {
+      formatted_address: string;
+      address: string;
+      city: string;
+      state: string;
+      country: string;
+      country_name: string;
+      postal_code: string;
+      latitude: number;
+      longitude: number;
+      place_id: string;
+    } | null,
     vatNumber: "",
     password: "",
     confirmPassword: "",
+  });
+
+  const { isLoaded } = useLoadScript({
+    googleMapsApiKey: process.env.NEXT_PUBLIC_GOOGLE_MAPS_API_KEY || "",
+    libraries,
   });
 
   const handleChange = (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -39,6 +59,58 @@ export function CompleteVendorRegistrationForm({
       [e.target.name]: e.target.value,
     }));
   };
+
+  const onLoad = useCallback((autocompleteInstance: google.maps.places.Autocomplete) => {
+    setAutocomplete(autocompleteInstance);
+  }, []);
+
+  const onPlaceChanged = useCallback(() => {
+    if (autocomplete) {
+      const place = autocomplete.getPlace();
+      if (place.geometry) {
+        // Extract address components
+        const addressComponents: Record<string, string> = {};
+        place.address_components?.forEach((component) => {
+          const types = component.types;
+          if (types.includes('street_number')) {
+            addressComponents.street_number = component.long_name;
+          } else if (types.includes('route')) {
+            addressComponents.route = component.long_name;
+          } else if (types.includes('locality')) {
+            addressComponents.city = component.long_name;
+          } else if (types.includes('administrative_area_level_1')) {
+            addressComponents.state = component.long_name;
+          } else if (types.includes('country')) {
+            addressComponents.country = component.short_name;
+            addressComponents.country_name = component.long_name;
+          } else if (types.includes('postal_code')) {
+            addressComponents.postal_code = component.long_name;
+          } else if (types.includes('sublocality') || types.includes('sublocality_level_1')) {
+            addressComponents.sublocality = component.long_name;
+          }
+        });
+
+        const locationData = {
+          formatted_address: place.formatted_address || "",
+          address: `${addressComponents.street_number || ''} ${addressComponents.route || ''}`.trim() || place.formatted_address || "",
+          city: addressComponents.city || addressComponents.sublocality || "",
+          state: addressComponents.state || "",
+          country: addressComponents.country || "KE",
+          country_name: addressComponents.country_name || "Kenya",
+          postal_code: addressComponents.postal_code || "",
+          latitude: place.geometry.location?.lat() || 0,
+          longitude: place.geometry.location?.lng() || 0,
+          place_id: place.place_id || "",
+        };
+
+        setLocationDisplay(place.formatted_address || "");
+        setFormData((prev) => ({
+          ...prev,
+          location: locationData,
+        }));
+      }
+    }
+  }, [autocomplete]);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -58,12 +130,12 @@ export function CompleteVendorRegistrationForm({
     try {
       const response = await apiClient.registerVendor({
         email,
+        company_email: email,
         password: formData.password,
-        first_name: formData.firstName,
-        last_name: formData.lastName,
         phone: formData.phone,
         company_name: formData.companyName,
         vat_number: formData.vatNumber,
+        location: JSON.stringify(formData.location),
       });
 
       if (response.success && response.data) {
@@ -88,49 +160,6 @@ export function CompleteVendorRegistrationForm({
           </p>
         </div>
 
-        <div className="grid grid-cols-2 gap-4">
-          <Field>
-            <FieldLabel htmlFor="firstName">First Name</FieldLabel>
-            <Input
-              id="firstName"
-              name="firstName"
-              type="text"
-              placeholder="John"
-              value={formData.firstName}
-              onChange={handleChange}
-              required
-              disabled={loading}
-            />
-          </Field>
-          <Field>
-            <FieldLabel htmlFor="lastName">Last Name</FieldLabel>
-            <Input
-              id="lastName"
-              name="lastName"
-              type="text"
-              placeholder="Doe"
-              value={formData.lastName}
-              onChange={handleChange}
-              required
-              disabled={loading}
-            />
-          </Field>
-        </div>
-
-        <Field>
-          <FieldLabel htmlFor="phone">Phone Number</FieldLabel>
-          <Input
-            id="phone"
-            name="phone"
-            type="tel"
-            placeholder="+1 (555) 000-0000"
-            value={formData.phone}
-            onChange={handleChange}
-            required
-            disabled={loading}
-          />
-        </Field>
-
         <Field>
           <FieldLabel htmlFor="companyName">Company Name</FieldLabel>
           <Input
@@ -146,12 +175,62 @@ export function CompleteVendorRegistrationForm({
         </Field>
 
         <Field>
+          <FieldLabel htmlFor="phone">Phone Number</FieldLabel>
+          <Input
+            id="phone"
+            name="phone"
+            type="tel"
+            placeholder="+254 700 000000"
+            value={formData.phone}
+            onChange={handleChange}
+            required
+            disabled={loading}
+          />
+        </Field>
+
+        <Field>
+          <FieldLabel htmlFor="location">Location</FieldLabel>
+          {isLoaded ? (
+            <Autocomplete
+              onLoad={onLoad}
+              onPlaceChanged={onPlaceChanged}
+              options={{
+                componentRestrictions: { country: "ke" },
+                types: ["geocode", "establishment"],
+              }}
+            >
+              <Input
+                id="location"
+                name="location"
+                type="text"
+                placeholder="Search location in Kenya..."
+                value={locationDisplay}
+                onChange={(e) => setLocationDisplay(e.target.value)}
+                required
+                disabled={loading}
+              />
+            </Autocomplete>
+          ) : (
+            <Input
+              id="location"
+              name="location"
+              type="text"
+              placeholder="Loading..."
+              disabled
+            />
+          )}
+          <FieldDescription>
+            Your business location in Kenya
+          </FieldDescription>
+        </Field>
+
+        <Field>
           <FieldLabel htmlFor="vatNumber">VAT/Tax Number</FieldLabel>
           <Input
             id="vatNumber"
             name="vatNumber"
             type="text"
-            placeholder="GB123456789"
+            placeholder="A001234567Z"
             value={formData.vatNumber}
             onChange={handleChange}
             required

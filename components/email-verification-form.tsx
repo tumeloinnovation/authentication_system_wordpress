@@ -50,11 +50,11 @@ export function EmailVerificationForm({
           </p>
         </div>
         <Field>
-          <FieldLabel htmlFor="email">Email</FieldLabel>
+          <FieldLabel htmlFor="email">Company Email</FieldLabel>
           <Input
             id="email"
             type="email"
-            placeholder="m@example.com"
+            placeholder="company@example.com"
             value={email}
             onChange={(e) => setEmail(e.target.value)}
             required

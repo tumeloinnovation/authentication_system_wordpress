@@ -27,7 +27,18 @@ export interface VendorData {
   company_email: string;
   vat_number: string;
   phone: string;
-  location: unknown;
+  location: {
+    formatted_address: string;
+    address: string;
+    city: string;
+    state: string;
+    country: string;
+    country_name: string;
+    postal_code: string;
+    latitude: number;
+    longitude: number;
+    place_id: string;
+  };
   verified: 'pending' | 'approved' | 'rejected';
   verification_date?: string;
   capabilities: {
@@ -122,14 +133,12 @@ class ApiClient {
 
   async registerVendor(data: {
     email: string;
+    company_email: string;
     password: string;
-    first_name: string;
-    last_name: string;
     phone: string;
     company_name: string;
-    company_email?: string;
     vat_number: string;
-    location?: unknown;
+    location: string;
     username?: string;
   }): Promise<ApiResponse<{ user: User; token: string }>> {
     return this.request('/vendor', {
